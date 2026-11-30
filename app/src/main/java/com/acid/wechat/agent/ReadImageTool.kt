@@ -87,9 +87,10 @@ object ReadImageTool : AgentTool {
         )
     }
 
-    internal data class EncodedImageResult(
+    internal class EncodedImageResult(
         val file: File,
         val dataUrl: String,
+        val jpegBytes: ByteArray,
         val origW: Int,
         val origH: Int,
         val finalW: Int,
@@ -173,6 +174,7 @@ object ReadImageTool : AgentTool {
                 EncodedImageResult(
                     file = resolvedFile,
                     dataUrl = "data:image/jpeg;base64,$b64",
+                    jpegBytes = jpegBytes,
                     origW = origW,
                     origH = origH,
                     finalW = finalW,

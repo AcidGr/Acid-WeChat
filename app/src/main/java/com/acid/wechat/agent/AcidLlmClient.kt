@@ -3,11 +3,13 @@ package com.acid.wechat.agent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.TreeMap
+import java.util.UUID
 
 /**
  * OpenAI-compatible SSE streaming Chat Completions client supporting
@@ -30,6 +32,13 @@ object AcidLlmClient {
     )
 
     internal data class HttpJsonResponse(val code: Int, val body: String)
+
+    internal class MultipartFilePart(
+        val fieldName: String,
+        val fileName: String,
+        val contentType: String,
+        val bytes: ByteArray,
+    )
 
     private val knownEndpointSuffixes = listOf(
         "/chat/completions", "/responses", "/images/generations", "/images/edits",
@@ -67,13 +76,83 @@ object AcidLlmClient {
         extraHeaders: Map<String, String> = emptyMap(),
         readTimeoutMs: Int = 90_000,
     ): HttpJsonResponse {
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
+        return postBytes(
+            endpoint = endpoint,
+            apiKey = apiKey,
+            contentType = "application/json; charset=utf-8",
+            payload = payload,
+            extraHeaders = extraHeaders,
+            readTimeoutMs = readTimeoutMs,
+            useFixedLength = false,
+        )
+    }
+
+    internal fun postMultipart(
+        endpoint: String,
+        apiKey: String,
+        fields: Map<String, String>,
+        files: List<MultipartFilePart>,
+        extraHeaders: Map<String, String> = emptyMap(),
+        readTimeoutMs: Int = 180_000,
+    ): HttpJsonResponse {
+        val boundary = "AcidBoundary${UUID.randomUUID().toString().replace("-", "")}"
+        val crlf = "\r\n".toByteArray(Charsets.US_ASCII)
+        val baos = ByteArrayOutputStream()
+        for ((name, value) in fields) {
+            val safeName = sanitizeHeaderParam(name)
+            baos.write("--$boundary\r\n".toByteArray(Charsets.US_ASCII))
+            baos.write("Content-Disposition: form-data; name=\"$safeName\"\r\n\r\n".toByteArray(Charsets.UTF_8))
+            baos.write(value.toByteArray(Charsets.UTF_8))
+            baos.write(crlf)
+        }
+        for (file in files) {
+            val safeField = sanitizeHeaderParam(file.fieldName)
+            val safeFileName = sanitizeHeaderParam(file.fileName)
+            val safeType = sanitizeHeaderParam(file.contentType)
+            baos.write("--$boundary\r\n".toByteArray(Charsets.US_ASCII))
+            baos.write(
+                "Content-Disposition: form-data; name=\"$safeField\"; filename=\"$safeFileName\"\r\n"
+                    .toByteArray(Charsets.UTF_8),
+            )
+            baos.write("Content-Type: $safeType\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            baos.write(file.bytes)
+            baos.write(crlf)
+        }
+        baos.write("--$boundary--\r\n".toByteArray(Charsets.US_ASCII))
+        return postBytes(
+            endpoint = endpoint,
+            apiKey = apiKey,
+            contentType = "multipart/form-data; boundary=$boundary",
+            payload = baos.toByteArray(),
+            extraHeaders = extraHeaders,
+            readTimeoutMs = readTimeoutMs,
+            useFixedLength = true,
+        )
+    }
+
+    private fun sanitizeHeaderParam(raw: String): String =
+        raw.replace("\r", "").replace("\n", "").replace("\"", "")
+
+    private fun postBytes(
+        endpoint: String,
+        apiKey: String,
+        contentType: String,
+        payload: ByteArray,
+        extraHeaders: Map<String, String>,
+        readTimeoutMs: Int,
+        useFixedLength: Boolean,
+    ): HttpJsonResponse {
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = readTimeoutMs
             doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (useFixedLength) {
+                setFixedLengthStreamingMode(payload.size)
+            }
+            setRequestProperty("Content-Type", contentType)
             setRequestProperty("Accept", "application/json")
             if (apiKey.isNotBlank()) {
                 setRequestProperty("Authorization", "Bearer $apiKey")
@@ -84,7 +163,7 @@ object AcidLlmClient {
         }
         return try {
             conn.outputStream.use { os ->
-                os.write(body.toString().toByteArray(Charsets.UTF_8))
+                os.write(payload)
                 os.flush()
             }
             val code = conn.responseCode

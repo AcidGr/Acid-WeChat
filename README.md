@@ -10,7 +10,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **模块版本** | `0.2.0` (`versionCode = 2`) |
+| **模块版本** | `0.2.1` (`versionCode = 3`) |
 | **系统要求** | Android 8.0 及以上（`minSdk = 26`，`targetSdk = 34`） |
 | **CPU 架构** | `arm64-v8a`（仅 64 位 ARM） |
 | **Hook 框架** | Xposed / **LSPosed**（`xposedminversion = 82`） |
