@@ -8,8 +8,8 @@ import java.io.File
  * Holds resolved host (WeChat) runtime metadata and module paths.
  */
 object HostContext {
-    const val MODULE_VERSION_NAME = "0.2.1"
-    const val MODULE_VERSION_CODE = 3
+    const val MODULE_VERSION_NAME = "0.2.2"
+    const val MODULE_VERSION_CODE = 4
     const val WECHAT_PACKAGE = "com.tencent.mm"
     val SUPPORTED_WECHAT_PACKAGES: Set<String> = setOf("com.tencent.mm", "com.tencent.mn")
 

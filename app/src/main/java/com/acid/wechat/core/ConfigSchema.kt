@@ -242,6 +242,10 @@ object ConfigSchema {
         "disable_hot_update", true, FeatureCategory.ME, "版本保护", "禁止微信热更新",
         "拦截微信 Tinker 热补丁加载与后台合成并清理补丁目录，防止热更新导致模块失效（重启微信生效）",
     ))
+    val DISABLE_MINIPROGRAM_PRELOAD = register(BoolSpec(
+        "disable_miniprogram_preload", false, FeatureCategory.ME, "性能优化", "禁止小程序预载",
+        "拦截主进程发起的小程序/小游戏/小微助手及 MagicBrush 订阅号广告后台预载，减少 :appbrand* 内存占用（首次打开将冷启动，实时生效）",
+    ))
     val FAKE_LOCATION_ENABLED = register(BoolSpec(
         "fake_location_enabled", false, FeatureCategory.ME, "虚拟定位", "开启虚拟定位",
         "拦截微信定位回调，返回自定义经纬度（GCJ-02，支持主进程与小程序/网页子进程）",

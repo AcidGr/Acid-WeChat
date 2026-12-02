@@ -14,6 +14,7 @@ import com.acid.wechat.features.AntiMomentsPostFeature
 import com.acid.wechat.features.AntiRecallFeature
 import com.acid.wechat.features.AutoVoiceTransFeature
 import com.acid.wechat.features.BlockHotUpdateFeature
+import com.acid.wechat.features.BlockMiniProgramPreloadFeature
 import com.acid.wechat.features.BlockTypingStatusFeature
 import com.acid.wechat.features.ChatAgentFeature
 import com.acid.wechat.features.CustomGameEmojiFeature
@@ -132,6 +133,7 @@ class HookEntry : IXposedHookZygoteInit, IXposedHookLoadPackage {
             FeatureRegistry.register(FakeLocationFeature)
             FeatureRegistry.register(ForceTabletModeFeature)
             FeatureRegistry.register(BlockHotUpdateFeature)
+            FeatureRegistry.register(BlockMiniProgramPreloadFeature)
             FeatureRegistry.registerAllDexRules()
 
             // Resolve DexKit (instant on cache hit; scans once per WeChat version/Tinker change)
