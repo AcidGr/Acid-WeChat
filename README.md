@@ -73,14 +73,14 @@
 | 虚拟定位 | **开启虚拟定位** | 拦截 `TencentLocation` 回调并返回自定义 GCJ-02 经纬度，支持调用微信原生地图选点，覆盖主进程与 `:appbrand*`/`:tools` 子进程 |
 | 平板模式 | **强制平板模式** | 伪装平板设备形态并显示「作为其他设备登录」入口（存在风控风险，重启微信生效） |
 | 实验开关 | **微信 ABTest / Repairer** | 零 Hook 直读写微信 MMKV 实验配置（内置常用目录，位于设置页内） |
-| 系统调试 | **本地调试接口** | 默认监听 `http://127.0.0.1:19898`（可关闭，重启生效），提供 `/health`、`/dexkit`、`/features`、`/config`（`GET`/`POST`）、`/config/schema`、`/config/reset`、`/logs` |
+| 系统调试 | **本地调试接口** | 默认监听 `http://127.0.0.1:19898`（多用户/双开冲突时自动顺延端口，可关闭，重启生效），提供 `/health`、`/dexkit`、`/features`、`/config`（`GET`/`POST`）、`/config/schema`、`/config/reset`、`/logs` |
 
 ---
 
 ## 数据目录与构建
 
-* **运行时数据目录**（优先外部存储以便查看，不可写时回退到内部私有目录）：
-  * `/storage/emulated/0/Android/media/com.tencent.mm/AcidWeChat/`
+* **运行时数据目录**（按当前用户空间与宿主包名自动隔离，优先外部存储以便查看，不可写时回退到内部私有目录）：
+  * `/storage/emulated/<userId>/Android/media/<pkg>/AcidWeChat/`（主用户 `userId = 0`，系统应用分身按实际用户 ID 如 `999` 隔离）
   * 包含：`config.json`、`config.schema.json`、`agent/models.json`、`workspace/`、`dexkit_cache.json`、`acid.log`
 * **构建 Release APK**：
   ```bash

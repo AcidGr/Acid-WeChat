@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.BindException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object DebugServer {
     private const val TAG = "DebugServer"
     private const val MAX_BODY_BYTES = 64 * 1024
+    private const val MAX_PORT_PROBES = 16
 
     private val running = AtomicBoolean(false)
     private val executor = Executors.newCachedThreadPool { r ->
@@ -51,19 +53,35 @@ object DebugServer {
         val port = ConfigStore.getInt(ConfigSchema.DEBUG_PORT)
         executor.execute {
             runCatching {
-                val loopback = InetAddress.getByName("127.0.0.1")
-                val server = ServerSocket(port, 16, loopback)
+                val server = bindLoopbackServer(port)
                 boundPort = server.localPort
-                AcidLogger.i(TAG, "DebugServer listening on http://127.0.0.1:$boundPort")
+                AcidLogger.i(
+                    TAG,
+                    "DebugServer listening on http://127.0.0.1:$boundPort (user=${HostContext.currentUserId()}, pkg=${HostContext.hostPackage})",
+                )
                 while (running.get()) {
                     val client = server.accept()
                     executor.execute { handleClient(client) }
                 }
             }.onFailure {
                 running.set(false)
-                AcidLogger.w(TAG, "DebugServer failed on port $port: ${it.message}")
+                AcidLogger.w(TAG, "DebugServer failed starting from port $port: ${it.message}")
             }
         }
+    }
+
+    private fun bindLoopbackServer(basePort: Int): ServerSocket {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val maxPort = (basePort + MAX_PORT_PROBES - 1).coerceAtMost(65535)
+        var lastError: BindException? = null
+        for (candidate in basePort..maxPort) {
+            try {
+                return ServerSocket(candidate, 16, loopback)
+            } catch (e: BindException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: BindException("No available loopback port in $basePort..$maxPort")
     }
 
     private fun handleClient(socket: Socket) {
@@ -129,6 +147,7 @@ object DebugServer {
                 put("moduleVersion", HostContext.MODULE_VERSION_NAME)
                 put("moduleVersionCode", HostContext.MODULE_VERSION_CODE)
                 put("hostPackage", HostContext.hostPackage)
+                put("userId", HostContext.currentUserId())
                 put("hostVersionName", HostContext.hostVersionName)
                 put("hostVersionCode", HostContext.hostVersionCode)
                 put("classLoader", HostContext.classLoader.javaClass.name)

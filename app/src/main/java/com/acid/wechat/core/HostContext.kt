@@ -2,6 +2,8 @@ package com.acid.wechat.core
 
 import android.app.Application
 import android.content.pm.PackageInfo
+import android.os.Environment
+import android.os.Process
 import java.io.File
 
 /**
@@ -11,11 +13,14 @@ object HostContext {
     const val MODULE_VERSION_NAME = "0.2.2"
     const val MODULE_VERSION_CODE = 4
     const val WECHAT_PACKAGE = "com.tencent.mm"
+    private const val PER_USER_RANGE = 100_000
     val SUPPORTED_WECHAT_PACKAGES: Set<String> = setOf("com.tencent.mm", "com.tencent.mn")
 
     @Volatile
     var hostPackage: String = WECHAT_PACKAGE
         private set
+
+    fun currentUserId(): Int = (Process.myUid() / PER_USER_RANGE).coerceAtLeast(0)
 
     fun isSupportedPackage(pkg: String?): Boolean = pkg != null && pkg in SUPPORTED_WECHAT_PACKAGES
 
@@ -23,11 +28,11 @@ object HostContext {
         if (pkg.isNotBlank()) hostPackage = pkg
     }
 
-    fun extDataDirPath(pkg: String = hostPackage): String =
-        "/storage/emulated/0/Android/media/$pkg/AcidWeChat"
+    fun extDataDirPath(pkg: String = hostPackage, userId: Int = currentUserId()): String =
+        "/storage/emulated/$userId/Android/media/$pkg/AcidWeChat"
 
-    fun intDataDirFallback(pkg: String = hostPackage): String =
-        "/data/user/0/$pkg/files/acid_wechat"
+    fun intDataDirFallback(pkg: String = hostPackage, userId: Int = currentUserId()): String =
+        "/data/user/$userId/$pkg/files/acid_wechat"
 
     fun candidateDataDirs(): List<File> =
         listOf(File(extDataDirPath()), File(intDataDirFallback()))
@@ -93,13 +98,18 @@ object HostContext {
      * so logs/configs are easy to inspect from chroot, with fallback to internal filesDir.
      */
     fun getDataDir(): File {
-        val extDir = File(extDataDirPath())
-        if (runCatching {
-                if (!extDir.exists()) extDir.mkdirs()
-                extDir.exists() && extDir.canWrite()
-            }.getOrDefault(false)
-        ) {
-            return extDir
+        val extCandidates = linkedSetOf(File(extDataDirPath()))
+        runCatching { Environment.getExternalStorageDirectory() }.getOrNull()?.let { extRoot ->
+            extCandidates += File(extRoot, "Android/media/$hostPackage/AcidWeChat")
+        }
+        for (extDir in extCandidates) {
+            if (runCatching {
+                    if (!extDir.exists()) extDir.mkdirs()
+                    extDir.exists() && extDir.canWrite()
+                }.getOrDefault(false)
+            ) {
+                return extDir
+            }
         }
         val internalDir = File(app.filesDir, "acid_wechat")
         if (!internalDir.exists()) internalDir.mkdirs()

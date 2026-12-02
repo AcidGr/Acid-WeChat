@@ -106,7 +106,7 @@ class HookEntry : IXposedHookZygoteInit, IXposedHookLoadPackage {
             AgentConfigStore.ensureInitialized()
             AcidLogger.i(
                 TAG,
-                "Acid-WeChat ${HostContext.MODULE_VERSION_NAME} attached to ${HostContext.hostVersionName} (${HostContext.hostVersionCode})",
+                "Acid-WeChat ${HostContext.MODULE_VERSION_NAME} attached to ${HostContext.hostVersionName} (${HostContext.hostVersionCode}) [user=${HostContext.currentUserId()}, pkg=${HostContext.hostPackage}]",
             )
 
             // Initialize version-agnostic bridges & Settings UI first
