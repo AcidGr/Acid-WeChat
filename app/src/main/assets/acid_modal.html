@@ -6,14 +6,52 @@
 <title>Acid Modal</title>
 <style>
   :root {
+    color-scheme: light;
     --bg: #FFFFFF;
     --sub-bg: #F6F7F9;
+    --press-bg: #FAFAFB;
+    --input-focus-bg: #FFFFFF;
     --text: #111827;
+    --text-sec: #374151;
+    --text-sub: #4B5563;
     --muted: #8E95A2;
     --line: #ECEEF2;
+    --line-subtle: #F3F4F6;
+    --border: #E5E7EB;
+    --check-border: #D1D5DB;
     --accent: #07C160;
+    --accent-active: #06AD56;
+    --accent-text: #06A853;
     --accent-soft: #EAF9F0;
+    --accent-border: #BBEBD0;
     --switch-off: #E2E5EA;
+    --switch-thumb: #FFFFFF;
+    --badge-bg: #F3F4F6;
+    --badge-text: #6B7280;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #191919;
+    --sub-bg: #242426;
+    --press-bg: #222224;
+    --input-focus-bg: #202022;
+    --text: #E5E5E7;
+    --text-sec: #D1D5DB;
+    --text-sub: #A1A1AA;
+    --muted: #8E8E93;
+    --line: #2C2C2E;
+    --line-subtle: #262628;
+    --border: #363639;
+    --check-border: #52525B;
+    --accent: #07C160;
+    --accent-active: #06AD56;
+    --accent-text: #2BD97A;
+    --accent-soft: rgba(7, 193, 96, 0.16);
+    --accent-border: rgba(7, 193, 96, 0.36);
+    --switch-off: #3A3A3C;
+    --switch-thumb: #E5E5E7;
+    --badge-bg: #2C2C2E;
+    --badge-text: #A1A1AA;
   }
   * {
     box-sizing: border-box;
@@ -65,7 +103,7 @@
   .close-btn {
     border: none;
     background: var(--sub-bg);
-    color: #374151;
+    color: var(--text-sec);
     font-size: 12.5px;
     font-weight: 500;
     padding: 5px 12px;
@@ -95,7 +133,7 @@
   }
   .preview-body {
     font-size: 12px;
-    color: #4B5563;
+    color: var(--text-sub);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -115,7 +153,7 @@
   }
   .rand-input {
     width: 76px;
-    border: 1px solid #E5E7EB;
+    border: 1px solid var(--border);
     background: var(--sub-bg);
     color: var(--text);
     font-size: 13px;
@@ -126,7 +164,7 @@
     outline: none;
   }
   .text-input, .search-input {
-    border: 1px solid #E5E7EB;
+    border: 1px solid var(--border);
     background: var(--sub-bg);
     color: var(--text);
     font-size: 13px;
@@ -143,12 +181,12 @@
   }
   .rand-input:focus, .search-input:focus, .text-input:focus {
     border-color: var(--accent);
-    background: #FFFFFF;
+    background: var(--input-focus-bg);
   }
   .pill-btn {
-    border: 1px solid #E5E7EB;
-    background: #FFFFFF;
-    color: #374151;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-sec);
     font-size: 12px;
     font-weight: 500;
     padding: 6px 11px;
@@ -159,9 +197,9 @@
     background: var(--sub-bg);
   }
   .pill-btn.primary-soft, .pill-btn.active {
-    border-color: #BBEBD0;
+    border-color: var(--accent-border);
     background: var(--accent-soft);
-    color: #06A853;
+    color: var(--accent-text);
     font-weight: 600;
   }
   .pill-btn.active {
@@ -185,7 +223,7 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #FFFFFF;
+    background: var(--switch-thumb);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
     transition: transform 0.16s ease;
   }
@@ -205,11 +243,11 @@
     align-items: center;
     justify-content: space-between;
     padding: 11px 16px;
-    border-bottom: 1px solid #F3F4F6;
+    border-bottom: 1px solid var(--line-subtle);
     cursor: pointer;
   }
   .list-row:active {
-    background: #FAFAFB;
+    background: var(--press-bg);
   }
   .list-row.locked {
     cursor: default;
@@ -227,7 +265,7 @@
     height: 34px;
     border-radius: 8px;
     background: var(--sub-bg);
-    color: #4B5563;
+    color: var(--text-sub);
     font-size: 13.5px;
     font-weight: 600;
     display: flex;
@@ -265,15 +303,15 @@
     font-size: 11px;
     padding: 3px 8px;
     border-radius: 999px;
-    background: #F3F4F6;
-    color: #6B7280;
+    background: var(--badge-bg);
+    color: var(--badge-text);
     flex-shrink: 0;
   }
   .check {
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    border: 1.8px solid #D1D5DB;
+    border: 1.8px solid var(--check-border);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -298,7 +336,7 @@
   .footer {
     padding: 10px 16px 14px;
     border-top: 1px solid var(--line);
-    background: #FFFFFF;
+    background: var(--bg);
     display: flex;
     align-items: center;
     gap: 12px;
@@ -306,7 +344,7 @@
   }
   .footer-info {
     font-size: 12.5px;
-    color: #4B5563;
+    color: var(--text-sub);
     white-space: nowrap;
   }
   .apply-btn {
@@ -321,7 +359,7 @@
     cursor: pointer;
   }
   .apply-btn:active {
-    background: #06AD56;
+    background: var(--accent-active);
   }
   .empty {
     padding: 40px 16px;

@@ -44,20 +44,35 @@ object SettingsDialog {
 
     fun show(activity: Activity) {
         runCatching {
+            val isDark = WebViewHost.isDarkMode(activity)
+            val surfaceColor = if (isDark) WebViewHost.DARK_SURFACE_COLOR else Color.WHITE
+            val navBarColor = if (isDark) WebViewHost.DARK_PAGE_BG_COLOR else Color.parseColor("#F6F7F9")
+            val themeResId = if (isDark) {
+                android.R.style.Theme_DeviceDefault_NoActionBar
+            } else {
+                android.R.style.Theme_DeviceDefault_Light_NoActionBar
+            }
             WebViewHost.showHtmlDialog(
                 activity = activity,
                 assetPath = "assets/settings.html",
                 bridgeName = "AcidBridge",
-                styleResId = android.R.style.Theme_DeviceDefault_Light_NoActionBar,
+                styleResId = themeResId,
                 windowSetup = { dialog ->
                     dialog.window?.apply {
-                        setBackgroundDrawable(ColorDrawable(Color.WHITE))
+                        setBackgroundDrawable(ColorDrawable(surfaceColor))
                         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                        statusBarColor = Color.WHITE
+                        statusBarColor = surfaceColor
+                        navigationBarColor = navBarColor
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             @Suppress("DEPRECATION")
-                            decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                            var flags = if (isDark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                            if (!isDark && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                @Suppress("DEPRECATION")
+                                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                            }
+                            @Suppress("DEPRECATION")
+                            decorView.systemUiVisibility = flags
                         }
                     }
                 },

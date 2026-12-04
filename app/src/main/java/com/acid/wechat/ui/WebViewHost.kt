@@ -3,6 +3,8 @@ package com.acid.wechat.ui
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.view.View
@@ -24,7 +26,29 @@ import java.util.zip.ZipFile
  */
 object WebViewHost {
     private const val TAG = "WebViewHost"
+    val DARK_PAGE_BG_COLOR: Int = Color.parseColor("#111111")
+    val DARK_SURFACE_COLOR: Int = Color.parseColor("#191919")
+    val DARK_BORDER_COLOR: Int = Color.parseColor("#2E2E30")
     private val assetCache = ConcurrentHashMap<String, String>()
+
+    fun isDarkMode(context: Context): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private fun injectThemeAttr(html: String, isDark: Boolean): String {
+        val theme = if (isDark) "dark" else "light"
+        val idx = html.indexOf("<html")
+        if (idx < 0) return html
+        val close = html.indexOf('>', idx)
+        if (close < 0) return html
+        return buildString(html.length + 20) {
+            append(html, 0, close)
+            append(" data-theme=\"")
+            append(theme)
+            append("\"")
+            append(html, close, html.length)
+        }
+    }
 
     fun loadAsset(assetPath: String): String? {
         assetCache[assetPath]?.let { return it }
@@ -58,6 +82,9 @@ object WebViewHost {
             return null
         }
 
+        val isDark = isDarkMode(activity)
+        val themedHtml = injectThemeAttr(html, isDark)
+
         val dialog = Dialog(activity, styleResId)
         windowSetup(dialog)
         dialog.window?.apply {
@@ -67,7 +94,7 @@ object WebViewHost {
         }
 
         val webView = WebView(activity).apply {
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(if (isDark) DARK_SURFACE_COLOR else Color.WHITE)
             overScrollMode = View.OVER_SCROLL_NEVER
             isFocusable = true
             isFocusableInTouchMode = true
@@ -91,7 +118,7 @@ object WebViewHost {
 
         val bridge = bridgeFactory(dialog, webView)
         webView.addJavascriptInterface(bridge, bridgeName)
-        webView.loadDataWithBaseURL("https://acid.local/", html, "text/html", "UTF-8", null)
+        webView.loadDataWithBaseURL("https://acid.local/", themedHtml, "text/html", "UTF-8", null)
 
         dialog.setOnDismissListener {
             runCatching {

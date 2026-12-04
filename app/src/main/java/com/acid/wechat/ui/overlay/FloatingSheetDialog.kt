@@ -52,6 +52,9 @@ object FloatingSheetDialog {
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
             }
 
+            val isDark = WebViewHost.isDarkMode(activity)
+            val scrimColor = if (isDark) Color.parseColor("#80000000") else Color.parseColor("#59000000")
+
             WebViewHost.showHtmlDialog(
                 activity = activity,
                 assetPath = assetPath,
@@ -60,7 +63,7 @@ object FloatingSheetDialog {
                 softInputMode = softInput,
                 windowSetup = { dialog ->
                     dialog.window?.apply {
-                        setBackgroundDrawable(ColorDrawable(Color.parseColor("#59000000")))
+                        setBackgroundDrawable(ColorDrawable(scrimColor))
                         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             setDecorFitsSystemWindows(false)
@@ -71,7 +74,7 @@ object FloatingSheetDialog {
                 bridgeFactory = bridgeFactory,
                 requestInterceptor = requestInterceptor,
                 containerFactory = { webView, dialog ->
-                    buildFloatingContainer(activity, webView, dialog, density, cardWidth, desiredCardHeight)
+                    buildFloatingContainer(activity, webView, dialog, density, cardWidth, desiredCardHeight, isDark)
                 },
             )
         }.onFailure {
@@ -86,6 +89,7 @@ object FloatingSheetDialog {
         density: Float,
         cardWidth: Int,
         desiredCardHeight: Int,
+        isDark: Boolean,
     ): View {
         val marginPx = (12f * density).toInt()
         val backdrop = FrameLayout(activity).apply {
@@ -100,8 +104,11 @@ object FloatingSheetDialog {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = radiusPx
-                setColor(Color.WHITE)
-                setStroke((0.8f * density).toInt().coerceAtLeast(1), Color.parseColor("#ECEEF2"))
+                setColor(if (isDark) WebViewHost.DARK_SURFACE_COLOR else Color.WHITE)
+                setStroke(
+                    (0.8f * density).toInt().coerceAtLeast(1),
+                    if (isDark) WebViewHost.DARK_BORDER_COLOR else Color.parseColor("#ECEEF2"),
+                )
             }
             addView(
                 webView,
