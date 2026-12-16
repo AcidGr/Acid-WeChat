@@ -14,6 +14,7 @@ object AgentMemoryCompactor {
         val ok: Boolean,
         val summary: String = "",
         val error: String = "",
+        val compactedCount: Int = 0,
     )
 
     fun compact(
@@ -38,25 +39,30 @@ object AgentMemoryCompactor {
             ""
         }
         val transcript = buildTranscript(itemsToCompact, cfg, isGlobal, isGroup)
-        val systemPrompt = "你是一个精准的会话记忆压缩引擎，请把聊天记录和 AI 动作整理为简洁、客观的中文状态快照，严格区分每位说话人的归属，绝不张冠李戴。"
+        val systemPrompt = "你是一个精准的会话记忆压缩引擎，请把聊天记录整理为高信息密度、客观完整的中文状态快照，严格区分每位说话人的归属，不丢失关键事实与承诺。"
         val userPrompt = buildString {
             append(chatHeader)
-            append("请将以下历史消息整理为「长期记忆与系统状态快照」，重点提取：\n")
-            append("1. 【时间范围】：概括这批记录发生的时间跨度；\n")
+            append("请将以下历史消息整理为「长期记忆与系统状态快照」，重点提取并保留：\n")
+            append("1. 【时间跨度】：概括涉及的日期与时间范围；\n")
             if (isGlobal) {
-                append("2. 【机主诉求与要点】：概括机主下达的任务、关注事项、关键信息与待办；\n")
-                append("3. 【已发生事件与动作】：客观列出 AI 的回复、查询结果及关键工具操作；\n")
+                append("2. 【关键背景与既定事实】：涉及的联系人/群、重要数字、日期、路径、配置项与已确认结论；\n")
+                append("3. 【机主诉求与任务进度】：归纳机主下达的目标、偏好、已完成事项与未完待办；\n")
+                append("4. 【AI 关键结论与动作】：客观列出 AI 的核心答复与关键执行结果。\n")
             } else {
-                append("2. 【双方观点与诉求（严禁混淆主语）】：必须严格依据 `<msg side=\"self|other\" speaker=\"...\">` 归属，分别归纳「我(机主)」的表态/承诺/观点，以及「对方/具体群成员」的诉求/观点/问题；正文中的「我/你」是该条 `speaker` 自身视角，严禁错配主语；\n")
-                append("3. 【已发生事件与动作】：客观列出共识、待办、AI 发送的回复及关键工具查询（明确区分我(机主)、对方与 AI）；\n")
-                append("4. 【私密边界】：`<panel_instruction>` 或 `visibility=\"仅面板私聊·未发到聊天框\"` 的记录在摘要中必须保留（面板私密）标记；\n")
+                append("2. 【关键背景与既定事实】：重要人名、关系、数字/金额、时间点、地点、链接/文件路径与已确认结论；\n")
+                append("3. 【双方观点、表态与承诺（严禁混淆主语）】：必须严格依据 `<msg side=\"self|other\" speaker=\"...\">` 归属，分别归纳「我(机主)」的表态/承诺/观点，以及「对方/具体群成员」的诉求/观点/问题；正文中的「我/你」是该条 `speaker` 自身视角，严禁错配主语；\n")
+                append("4. 【共识、进度与未完待办】：明确当前讨论进展、已达成共识、未决问题与后续待办；\n")
+                append("5. 【AI 重要回复与私密边界】：记录 AI 给出的关键结论或发往聊天框的重要回复；`<panel_instruction>` 或 `visibility=\"仅面板私聊·未发到聊天框\"` 的内容在摘要中必须保留（面板私密）标记。\n")
             }
-            append("禁止空泛套话或杜撰，总字数控制在 380 字以内。\n\n")
+            append("整理原则：\n")
+            append("- 去除纯寒暄、语气词和重复废话，但**不要为了强行凑短而丢弃具体事实、数据、时间点或承诺**，篇幅随有效信息量自然展开；\n")
+            append("- 合并「既有记忆快照」时，保留仍有效的长期事实、约定与未完待办，仅精简已被后续进展覆盖的过程细节，严禁把既有关键信息越压越丢；\n")
+            append("- 禁止空泛套话或杜撰。\n\n")
             if (priorSummary.isNotBlank()) {
                 append("--- 既有记忆快照（请合并保留关键信息）---\n")
                 append(priorSummary.trim()).append("\n\n")
             }
-            append("--- 新增待压缩历史记录 ---\n")
+            append("--- 新增待压缩历史记录（共 ${itemsToCompact.size} 条）---\n")
             append(transcript)
         }
 
@@ -92,7 +98,7 @@ object AgentMemoryCompactor {
         } else {
             "[长期记忆与系统状态快照 (已压缩)]\n$content"
         }
-        return CompactOutcome(ok = true, summary = formatted)
+        return CompactOutcome(ok = true, summary = formatted, compactedCount = itemsToCompact.size)
     }
 
     private fun buildTranscript(
@@ -138,10 +144,6 @@ object AgentMemoryCompactor {
                         .append(AgentContextBuilder.escapeXmlAttr(t)).append("\">\n")
                         .append(body).append("\n</agent_reply>\n")
                 }
-                "tool" -> append("<tool name=\"").append(AgentContextBuilder.escapeXmlAttr(it.toolName))
-                    .append("\" summary=\"").append(AgentContextBuilder.escapeXmlAttr(it.toolSummary))
-                    .append("\">").append(AgentContextBuilder.sanitizeBlockBody(it.toolResult.replace('\n', ' ').take(160)))
-                    .append("</tool>\n")
             }
         }
     }

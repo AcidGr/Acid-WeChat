@@ -128,9 +128,14 @@ object AgentDialog {
         fun compactSession() {
             Thread({
                 val outcome = AcidAgentLoop.triggerManualCompact(talker)
+                val msg = if (outcome.ok) {
+                    "已压缩 ${outcome.compactedCount} 条历史消息（保留最近 ${AgentSessionModels.KEEP_RECENT_ON_COMPACT} 条）"
+                } else {
+                    outcome.error
+                }
                 val payload = JSONObject().apply {
                     put("ok", outcome.ok)
-                    put("message", if (outcome.ok) "会话已压缩并生成金色长期记忆快照" else outcome.error)
+                    put("message", msg)
                 }.toString()
                 activity.runOnUiThread {
                     runCatching { webView.evaluateJavascript("window.onCompactResult && window.onCompactResult($payload)", null) }

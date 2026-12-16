@@ -32,6 +32,7 @@ object AgentSessionStore {
     }
 
     private val sessions = ConcurrentHashMap<String, ChatSessionState>()
+    private val compactingTalkers = ConcurrentHashMap.newKeySet<String>()
 
     fun getOrLoad(talker: String, titleHint: String? = null): ChatSessionState {
         val existing = sessions[talker]
@@ -302,63 +303,110 @@ object AgentSessionStore {
         val session = sessions[talker] ?: return false
         synchronized(session) {
             val activeTurns = session.timeline.count { !it.compacted && it.isConversationalBubble() }
-            return session.lastPromptTokens >= threshold && activeTurns > KEEP_RECENT_ON_COMPACT
+            if (activeTurns <= KEEP_RECENT_ON_COMPACT) return false
+            val effectiveTokens = if (session.lastPromptTokens > 0) {
+                session.lastPromptTokens
+            } else {
+                estimateActivePromptTokensLocked(session)
+            }
+            return effectiveTokens >= threshold
         }
     }
 
+    private fun estimateActivePromptTokensLocked(session: ChatSessionState): Int {
+        var total = 600 + estimateTokens(session.memorySummary)
+        for (it in session.timeline) {
+            if (!it.compacted && it.isConversationalBubble()) {
+                total += 16 + estimateTokens(it.text)
+            }
+        }
+        return total
+    }
+
+    private fun estimateTokens(text: String): Int {
+        if (text.isEmpty()) return 0
+        var nonAscii = 0
+        var ascii = 0
+        for (ch in text) {
+            if (ch.code > 0x7F) nonAscii++ else ascii++
+        }
+        return nonAscii + (ascii + 3) / 4
+    }
+
     fun compactSession(talker: String, cfg: AgentConfigStore.ModelConfig): AgentMemoryCompactor.CompactOutcome {
-        val session = getOrLoad(talker)
-        var sessionTitle = ""
-        val (priorSummary, candidateItems, cutoffPos) = synchronized(session) {
-            sessionTitle = session.title
-            val chatIndices = session.timeline.indices.filter { session.timeline[it].isConversationalBubble() }
-            if (chatIndices.size <= KEEP_RECENT_ON_COMPACT) {
-                return@synchronized Triple(session.memorySummary, emptyList<TimelineItem>(), -1)
-            }
-            val boundaryIdx = chatIndices[chatIndices.size - KEEP_RECENT_ON_COMPACT]
-            val toCompact = session.timeline.subList(0, boundaryIdx)
-                .filter { !it.compacted && (it.isConversationalBubble() || it.kind == "tool") }
-                .map { it.copy() }
-            Triple(session.memorySummary, toCompact, boundaryIdx)
+        if (!compactingTalkers.add(talker)) {
+            return AgentMemoryCompactor.CompactOutcome(false, error = "当前会话正在压缩中，请稍候")
         }
-
-        val outcome = AgentMemoryCompactor.compact(
-            cfg = cfg,
-            priorSummary = priorSummary,
-            itemsToCompact = candidateItems,
-            talker = session.talker,
-            title = sessionTitle,
-        )
-        if (!outcome.ok) return outcome
-
-        synchronized(session) {
-            val boundary = cutoffPos.coerceIn(0, session.timeline.size)
-            for (i in 0 until boundary) {
-                val it = session.timeline[i]
-                if (it.kind != "memory") it.compacted = true
+        try {
+            val session = getOrLoad(talker)
+            var sessionTitle = ""
+            var idsToMark = emptySet<String>()
+            val (priorSummary, candidateItems) = synchronized(session) {
+                sessionTitle = session.title
+                val chatIndices = session.timeline.indices.filter { session.timeline[it].isConversationalBubble() }
+                if (chatIndices.size <= KEEP_RECENT_ON_COMPACT) {
+                    return@synchronized session.memorySummary to emptyList<TimelineItem>()
+                }
+                val boundaryIdx = chatIndices[chatIndices.size - KEEP_RECENT_ON_COMPACT]
+                val slice = session.timeline.subList(0, boundaryIdx)
+                val toCompact = slice
+                    .filter { !it.compacted && it.isConversationalBubble() }
+                    .map { it.copy() }
+                if (toCompact.isNotEmpty()) {
+                    idsToMark = slice
+                        .filter { !it.compacted && it.kind != "memory" }
+                        .mapTo(HashSet()) { it.id }
+                }
+                session.memorySummary to toCompact
             }
-            session.timeline.removeAll { it.kind == "memory" }
-            val insertAt = session.timeline.indexOfFirst { !it.compacted && it.isConversationalBubble() }
-                .let { if (it >= 0) it else session.timeline.size }
-            session.compactCount += 1
-            session.memorySummary = outcome.summary
-            val now = System.currentTimeMillis()
-            session.timeline.add(
-                insertAt,
-                TimelineItem(
-                    id = session.nextId(),
-                    kind = "memory",
-                    senderName = "长期记忆快照 · 第 ${session.compactCount} 次压缩",
-                    timestampMs = now,
-                    timeText = formatBubbleTime(now),
-                    text = outcome.summary,
-                    compacted = true,
-                ),
+
+            val outcome = AgentMemoryCompactor.compact(
+                cfg = cfg,
+                priorSummary = priorSummary,
+                itemsToCompact = candidateItems,
+                talker = session.talker,
+                title = sessionTitle,
             )
-            session.lastPromptTokens = 0
+            if (!outcome.ok) return outcome
+
+            val applied = synchronized(session) {
+                if (idsToMark.isEmpty() || session.timeline.none { it.id in idsToMark }) {
+                    return@synchronized false
+                }
+                for (it in session.timeline) {
+                    if (it.id in idsToMark && it.kind != "memory") {
+                        it.compacted = true
+                    }
+                }
+                session.timeline.removeAll { it.kind == "memory" }
+                val insertAt = session.timeline.indexOfFirst { !it.compacted && it.isConversationalBubble() }
+                    .let { if (it >= 0) it else session.timeline.size }
+                session.compactCount += 1
+                session.memorySummary = outcome.summary
+                val now = System.currentTimeMillis()
+                session.timeline.add(
+                    insertAt,
+                    TimelineItem(
+                        id = session.nextId(),
+                        kind = "memory",
+                        senderName = "长期记忆快照 · 第 ${session.compactCount} 次压缩",
+                        timestampMs = now,
+                        timeText = formatBubbleTime(now),
+                        text = outcome.summary,
+                        compacted = true,
+                    ),
+                )
+                session.lastPromptTokens = 0
+                true
+            }
+            if (!applied) {
+                return AgentMemoryCompactor.CompactOutcome(false, error = "压缩期间会话已被清空，未写入旧快照")
+            }
+            persist(session)
+            return outcome
+        } finally {
+            compactingTalkers.remove(talker)
         }
-        persist(session)
-        return outcome
     }
 
     fun clearSession(talker: String): ChatSessionState {

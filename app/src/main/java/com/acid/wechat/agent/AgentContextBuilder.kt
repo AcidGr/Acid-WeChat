@@ -26,7 +26,7 @@ object AgentContextBuilder {
     private val mdBold = Regex("\\*\\*(.+?)\\*\\*")
     private val mdCode = Regex("`([^`]+)`")
     private val visibilityTagRegex = Regex("^(?:\\[(?:已发到聊天框|仅面板私聊[^\\]]*)\\]\\s*)+")
-    private val closingBlockTagRegex = Regex("</(msg|wechat_chat_history|panel_instruction|agent_reply|tool)\\s*>", RegexOption.IGNORE_CASE)
+    private val closingBlockTagRegex = Regex("</(msg|wechat_chat_history|panel_instruction|agent_reply)\\s*>", RegexOption.IGNORE_CASE)
 
     fun stripVisibilityTag(raw: String): String = visibilityTagRegex.replace(raw.trimStart(), "")
 
