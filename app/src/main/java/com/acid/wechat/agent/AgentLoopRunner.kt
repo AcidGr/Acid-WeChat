@@ -67,7 +67,10 @@ internal object AgentLoopRunner {
                                 allowedImageHashesSet,
                             )
                         }
-                        appendPendingIncomingToInFlight(inFlightToolMsgs, formatPendingIncomingForLoop(drained, cfg))
+                        appendPendingIncomingToInFlight(
+                            inFlightToolMsgs,
+                            formatPendingIncomingForLoop(talker, snapshot.first, drained, cfg),
+                        )
                     }
                 }
 
@@ -385,18 +388,25 @@ internal object AgentLoopRunner {
     }
 
     private fun formatPendingIncomingForLoop(
+        talker: String,
+        title: String,
         items: List<PendingIncoming>,
         cfg: AgentConfigStore.ModelConfig,
     ): String {
-        val lines = ArrayList<String>(items.size)
+        val isGroup = talker.endsWith("@chatroom")
+        val blocks = ArrayList<String>(items.size)
         for (it in items) {
-            val sender = it.senderName.ifBlank { "对方" }
+            val speaker = AgentContextBuilder.formatOtherSpeaker(it.senderName, isGroup)
             val cleanText = AgentSessionModels.stripWakeWordForModel(it.text, cfg)
                 .ifEmpty { "(在聊天中呼叫了你，请结合最近对话简短回应)" }
-            lines += "[$sender(聊天框) ${formatContextTime(it.timestampMs)}]: $cleanText"
+            blocks += AgentContextBuilder.formatWeChatMsgBlock("other", speaker, formatContextTime(it.timestampMs), cleanText)
         }
-        if (lines.isEmpty()) return ""
-        return "[对话进行中对方补充的新消息（请结合此最新消息调整后续决策或回复）]\n" + lines.joinToString("\n")
+        if (blocks.isEmpty()) return ""
+        val chatAttr = AgentContextBuilder.escapeXmlAttr(AgentContextBuilder.formatChatLabel(talker, title))
+        return "对话进行中对方补充的新消息（请结合此最新消息调整后续决策或回复）：\n" +
+            "<wechat_chat_history chat=\"$chatAttr\">\n" +
+            blocks.joinToString("\n") +
+            "\n</wechat_chat_history>"
     }
 
     private fun appendPendingIncomingToInFlight(inFlightToolMsgs: MutableList<JSONObject>, formatted: String) {

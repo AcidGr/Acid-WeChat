@@ -110,7 +110,7 @@ object AgentSessionModels {
 
     fun formatContextTime(ms: Long): String {
         val target = if (ms > 0L) ms else System.currentTimeMillis()
-        return SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(target))
+        return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(target))
     }
 
     private val wakeRegexLock = Any()

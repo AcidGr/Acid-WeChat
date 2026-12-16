@@ -199,10 +199,12 @@ internal object WeChatSpecialMsgFormatter {
         val referSender = resolveReferSender(chatusr.ifEmpty { fromusr }, rawDisplayName)
         val fromDb = if (allowReferLookup && referSvrId > 0L) {
             ChatRepository.queryMessageBySvrId(referSvrId)?.let { refRow ->
+                val refType = refRow.getAsInteger("type") ?: referType
                 WeChatMessageFormatter.formatMessageBody(
                     talker = refRow.getAsString("talker") ?: talker,
-                    isSend = (refRow.getAsInteger("isSend") ?: 0) != 0,
-                    type = refRow.getAsInteger("type") ?: referType,
+                    isSend = !WeChatMessageFormatter.isSystemType(refType) &&
+                        (refRow.getAsInteger("isSend") ?: 0) == 1,
+                    type = refType,
                     raw = refRow.getAsString("content").orEmpty(),
                     msgId = refRow.getAsLong("msgId") ?: 0L,
                     imgPath = refRow.getAsString("imgPath").orEmpty(),
@@ -234,7 +236,7 @@ internal object WeChatSpecialMsgFormatter {
 
     private fun resolveContactLabel(wxid: String): String {
         if (wxid.isEmpty()) return "对方"
-        if (wxid == ChatRepository.querySelfWxid()) return "master"
+        if (wxid == ChatRepository.querySelfWxid()) return "我(机主)"
         val names = ChatRepository.queryContactNames(wxid)
         return names?.first?.takeIf { it.isNotBlank() }
             ?: names?.second?.takeIf { it.isNotBlank() }
@@ -243,7 +245,7 @@ internal object WeChatSpecialMsgFormatter {
     }
 
     private fun resolveReferSender(targetWxid: String, rawDisplayName: String): String {
-        if (targetWxid.isNotEmpty() && targetWxid == ChatRepository.querySelfWxid()) return "master"
+        if (targetWxid.isNotEmpty() && targetWxid == ChatRepository.querySelfWxid()) return "我(机主)"
         val names = targetWxid.takeIf { it.isNotEmpty() && !it.endsWith("@chatroom") }
             ?.let { ChatRepository.queryContactNames(it) }
         return names?.first?.takeIf { it.isNotBlank() }

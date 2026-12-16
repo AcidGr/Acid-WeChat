@@ -237,7 +237,8 @@ object ChatAgentFeature : AcidFeature {
             val talker = values.getAsString("talker")?.trim().orEmpty()
             if (talker.isEmpty() || talker.startsWith("gh_") || talker in ignoredTalkers) return
 
-            val isSend = (values.getAsInteger("isSend") ?: 0) != 0
+            val isSystem = WeChatMessageFormatter.isSystemType(type)
+            val isSend = !isSystem && (values.getAsInteger("isSend") ?: 0) == 1
             val msgSvrId = values.getAsLong("msgSvrId") ?: 0L
             val createTimeMs = values.getAsLong("createTime")?.takeIf { it > 0L } ?: System.currentTimeMillis()
             val rawContent = values.getAsString("content").orEmpty()
@@ -251,6 +252,7 @@ object ChatAgentFeature : AcidFeature {
             val sentByAgentMedia = isSend && AgentSentTracker.consumeMediaSentByAgent(talker, type, body)
             val senderName = when {
                 sentByAgentMedia -> "AI"
+                isSystem -> "系统"
                 isSend -> "master"
                 else -> ChatRepository.resolveSenderDisplayName(talker, rawContent, null)
             }

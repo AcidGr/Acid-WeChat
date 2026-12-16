@@ -26,8 +26,57 @@ object AgentContextBuilder {
     private val mdBold = Regex("\\*\\*(.+?)\\*\\*")
     private val mdCode = Regex("`([^`]+)`")
     private val visibilityTagRegex = Regex("^(?:\\[(?:已发到聊天框|仅面板私聊[^\\]]*)\\]\\s*)+")
+    private val closingBlockTagRegex = Regex("</(msg|wechat_chat_history|panel_instruction|agent_reply|tool)\\s*>", RegexOption.IGNORE_CASE)
 
     fun stripVisibilityTag(raw: String): String = visibilityTagRegex.replace(raw.trimStart(), "")
+
+    internal fun escapeXmlAttr(raw: String): String = raw
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('\n', ' ')
+        .replace('\r', ' ')
+
+    internal fun sanitizeBlockBody(raw: String): String =
+        closingBlockTagRegex.replace(raw.trim()) { m -> "<\\/${m.groupValues[1]}>" }
+
+    internal fun isSystemBubble(item: TimelineItem): Boolean {
+        if (!item.chatVisible) return false
+        val trimmed = item.text.trimStart()
+        return item.senderName == "系统" ||
+            trimmed.startsWith("[系统提示]") ||
+            trimmed.startsWith("[拍一拍]")
+    }
+
+    internal fun formatOtherSpeaker(senderName: String, isGroup: Boolean): String {
+        val clean = senderName.trim()
+        if (clean.isEmpty() || clean == "对方") return if (isGroup) "群成员" else "对方"
+        return if (isGroup) "群成员($clean)" else "对方($clean)"
+    }
+
+    internal fun formatWeChatMsgBlock(
+        side: String,
+        speaker: String,
+        timeText: String,
+        body: String,
+        trigger: String? = null,
+    ): String {
+        val triggerAttr = if (!trigger.isNullOrBlank()) " trigger=\"${escapeXmlAttr(trigger)}\"" else ""
+        return "<msg side=\"${escapeXmlAttr(side)}\" speaker=\"${escapeXmlAttr(speaker)}\"$triggerAttr time=\"${escapeXmlAttr(timeText)}\">\n" +
+            sanitizeBlockBody(body) +
+            "\n</msg>"
+    }
+
+    internal fun formatPanelInstructionBlock(timeText: String, body: String): String =
+        "<panel_instruction from=\"我(机主)\" visibility=\"仅面板私聊·对方不可见\" time=\"${escapeXmlAttr(timeText)}\">\n" +
+            sanitizeBlockBody(body) +
+            "\n</panel_instruction>"
+
+    internal fun formatChatLabel(talker: String, title: String): String {
+        val cleanTitle = title.trim().ifEmpty { talker }
+        return if (talker.endsWith("@chatroom")) "群聊「$cleanTitle」" else "私聊「$cleanTitle」"
+    }
 
     fun buildMessages(
         talker: String,
@@ -43,15 +92,37 @@ object AgentContextBuilder {
         out.put(JSONObject().put("role", "system").put("content", systemPrompt))
 
         val isGlobal = talker == GLOBAL_TALKER
-        // Assemble active (uncompacted) conversational history; merge adjacent user-side and assistant-side turns.
-        val userBuf = StringBuilder()
+        val isGroup = talker.endsWith("@chatroom")
+        val chatLabelAttr = escapeXmlAttr(formatChatLabel(talker, title))
+
+        // Assemble active (uncompacted) conversational history; keep strict user/assistant alternation
+        // while structuring WeChat chat messages and private panel instructions into explicit XML blocks.
+        val userBlocks = ArrayList<String>()
+        val chatHistoryMsgs = ArrayList<String>()
         val assistantBuf = StringBuilder()
+
+        fun flushChatHistoryIntoUser() {
+            if (chatHistoryMsgs.isEmpty()) return
+            val block = buildString {
+                append("<wechat_chat_history chat=\"").append(chatLabelAttr).append("\">\n")
+                for (i in chatHistoryMsgs.indices) {
+                    if (i > 0) append('\n')
+                    append(chatHistoryMsgs[i])
+                }
+                append("\n</wechat_chat_history>")
+            }
+            userBlocks += block
+            chatHistoryMsgs.clear()
+        }
+
         fun flushUser() {
-            if (userBuf.isNotEmpty()) {
-                out.put(JSONObject().put("role", "user").put("content", userBuf.toString().trim()))
-                userBuf.clear()
+            flushChatHistoryIntoUser()
+            if (userBlocks.isNotEmpty()) {
+                out.put(JSONObject().put("role", "user").put("content", userBlocks.joinToString("\n\n").trim()))
+                userBlocks.clear()
             }
         }
+
         fun flushAssistant() {
             if (assistantBuf.isNotEmpty()) {
                 out.put(JSONObject().put("role", "assistant").put("content", assistantBuf.toString().trim()))
@@ -67,32 +138,39 @@ object AgentContextBuilder {
             when (it.kind) {
                 "master" -> {
                     flushAssistant()
-                    val isWakeTriggered = it.chatVisible &&
-                        cfg.wakeWordEnabled &&
-                        AgentSessionModels.containsWakeWord(it.text, cfg.wakeWord)
-                    val cleaned = if (it.chatVisible) {
-                        AgentSessionModels.stripWakeWordForModel(it.text, cfg)
-                            .ifEmpty { "(呼叫了你，请结合上下文回应)" }
+                    if (isGlobal) {
+                        val cleaned = it.text.trim()
+                        if (cleaned.isNotEmpty()) userBlocks += "[$t] $cleaned"
+                    } else if (!it.chatVisible) {
+                        flushChatHistoryIntoUser()
+                        val cleaned = it.text.trim()
+                        if (cleaned.isNotEmpty()) userBlocks += formatPanelInstructionBlock(t, cleaned)
+                    } else if (isSystemBubble(it)) {
+                        chatHistoryMsgs += formatWeChatMsgBlock("system", "系统", t, it.text.trim())
                     } else {
-                        it.text.trim()
+                        val isWakeTriggered = cfg.wakeWordEnabled &&
+                            AgentSessionModels.containsWakeWord(it.text, cfg.wakeWord)
+                        val cleaned = AgentSessionModels.stripWakeWordForModel(it.text, cfg)
+                            .ifEmpty { "(呼叫了你，请结合上下文回应)" }
+                        chatHistoryMsgs += formatWeChatMsgBlock(
+                            side = "self",
+                            speaker = "我(机主)",
+                            timeText = t,
+                            body = cleaned,
+                            trigger = if (isWakeTriggered) "wake" else null,
+                        )
                     }
-                    val senderTag = when {
-                        isGlobal -> "master"
-                        !it.chatVisible -> "master(AI面板私聊·对方不可见)"
-                        isWakeTriggered -> "master(聊天框唤醒·对方可见)"
-                        else -> "master(聊天框已发·对方可见)"
-                    }
-                    if (userBuf.isNotEmpty()) userBuf.append('\n')
-                    userBuf.append('[').append(senderTag).append(' ').append(t).append("]: ").append(cleaned)
                 }
                 "peer" -> {
                     flushAssistant()
-                    val cleaned = AgentSessionModels.stripWakeWordForModel(it.text, cfg)
-                        .ifEmpty { "(在聊天中呼叫了你，请结合最近对话简短回应)" }
-                    if (userBuf.isNotEmpty()) userBuf.append('\n')
-                    val name = it.senderName.ifBlank { "对方" }
-                    val senderTag = if (isGlobal) name else "$name(聊天框)"
-                    userBuf.append('[').append(senderTag).append(' ').append(t).append("]: ").append(cleaned)
+                    if (isSystemBubble(it)) {
+                        chatHistoryMsgs += formatWeChatMsgBlock("system", "系统", t, it.text.trim())
+                    } else {
+                        val cleaned = AgentSessionModels.stripWakeWordForModel(it.text, cfg)
+                            .ifEmpty { "(在聊天中呼叫了你，请结合最近对话简短回应)" }
+                        val speaker = formatOtherSpeaker(it.senderName, isGroup)
+                        chatHistoryMsgs += formatWeChatMsgBlock("other", speaker, t, cleaned)
+                    }
                 }
                 "agent" -> {
                     val body = stripVisibilityTag(it.text.trim())
@@ -148,6 +226,19 @@ object AgentContextBuilder {
         return if (lines.isEmpty()) "当前设置未开启任何工具，请直接结合上下文回答。" else lines.joinToString("\n")
     }
 
+    private fun buildSpeakerAttributionRules(includePanelPrivate: Boolean): String = buildString {
+        append("上下文块与说话人归属约定（必须严格遵守）：\n")
+        append("- `<wechat_chat_history>` 内是微信真实聊天记录，每条消息由独立 `<msg side=\"...\" speaker=\"...\" time=\"...\">...</msg>` 块包裹：\n")
+        append("  - `side=\"self\"`（`speaker=\"我(机主)\"`）：**机主本人**在微信聊天框真实发出、对方可见的话。\n")
+        append("  - `side=\"other\"`（`speaker=\"对方(...)\"` 或 `群成员(...)`）：**聊天对方或群成员**发来的话。\n")
+        append("  - `side=\"system\"`：微信系统提示或拍一拍。\n")
+        if (includePanelPrivate) {
+            append("- `<panel_instruction from=\"我(机主)\" visibility=\"仅面板私聊·对方不可见\">`：机主在右上角 AI 面板私下给你的指令/提问，**对方在微信里完全看不见**。\n")
+            append("- 你的历史回复前缀 `[已发到聊天框]` 与 `[仅面板私聊·未发到聊天框]` 仅用于区分是否已发进微信。\n")
+        }
+        append("- **严禁混淆主语**：每条 `<msg>` 正文中的「我/你」均是该条 `speaker` 自身视角（如 `side=\"other\"` 里说「我明天出差」表示对方出差，不是机主）；归纳总结或引用双方发言时必须严格按 `side` 与 `speaker` 区分，回复正文严禁输出 XML 标签或方括号可见性标记。")
+    }
+
     private fun buildSystemPrompt(
         talker: String,
         title: String,
@@ -180,17 +271,17 @@ object AgentContextBuilder {
                 val cfgSchema = ConfigSchema.describeJsonSchemaForPrompt(ConfigStore.configFile().absolutePath)
                 val toolsDesc = describePanelTools(enabled, isGlobal, wsPath)
                 if (isGlobal) {
-                    val sendHint = if ("wechat" in enabled) {
-                        "\n规则：调用 `wechat(action='send_message', ...)` 前请先用 `search_contacts` / `list_chats` 确认目标 `talker`，核对清楚发送内容与对象；"
+                    val wechatRules = if ("wechat" in enabled) {
+                        "\n规则：调用 `wechat(action='send_message', ...)` 前请先用 `search_contacts` / `list_chats` 确认目标 `talker` 并核对内容；阅读 `read_messages` 结果时严格以每条消息的 `side`（`self`=我/机主、`other`=对方/群成员、`system`=系统）与 `speaker` 为准，严禁被正文中的「我/你」误导而混淆双方发言。"
                     } else {
-                        "\n"
+                        ""
                     }
                     sb.append(
                         """
 面板助手（全局统筹模式） · 作用域：$chatScope。
 你可在需要时跨会话查询联系人/群、查看近期聊天并代机主向指定对象发送消息。
 当前已开启工具：
-$toolsDesc$sendHint
+$toolsDesc$wechatRules
 设置项规范：$cfgSchema
                         """.trimIndent(),
                     )
@@ -200,14 +291,11 @@ $toolsDesc$sendHint
                     } else {
                         ""
                     }
+                    val speakerRules = buildSpeakerAttributionRules(includePanelPrivate = true)
                     sb.append(
                         """
 面板助手（单会话专属面板） · 作用域：$chatScope。
-上下文约定：
-- `[master(聊天框已发·对方可见) 时间]` / `[master(聊天框唤醒·对方可见) 时间]`：机主本人在微信聊天框真实发出、对方能看见的话。
-- `[master(AI面板私聊·对方不可见) 时间]`：机主点开右上角 AI 面板私下发给你的话，**对方在微信里完全看不见**。
-- `[对方/群友名(聊天框) 时间]`：该私聊对方或群成员在微信聊天里发来的消息。
-- 你的历史回复前缀 `[已发到聊天框]` 与 `[仅面板私聊·未发到聊天框]` 用于区分是否已真正发进微信（你输出的回复正文严禁携带这些方括号标记）。
+$speakerRules
 - 权限边界：当前处于单聊/群聊专属面板，**`send_message` 工具已禁用**；你在这里的文本回答仅展示在面板里给机主看（不会自动发给群友或对方），如果机主想发出会自行点击「发到当前聊天」。$sendFileHint
 
 当前已开启工具（无 `send_message`）：
@@ -224,9 +312,9 @@ $toolsDesc
                     isAdmin || (tool != "bash" && (tool != "drawimage" || cfg.allowGuestDrawImage))
                 }
                 val toolsLine = if (availableTools.isEmpty()) "无（已全部关闭）" else availableTools.joinToString(", ") { "`$it`" }
+                val speakerRules = buildSpeakerAttributionRules(includePanelPrivate = isAdmin)
                 val permRule = if (isAdmin) {
-                    "当前触发者为机主本人（`master`，管理员权限），当前已开启工具：$toolsLine（`send_message` 工具已禁用）。\n" +
-                        "- 可见性标记：带「聊天框已发 / 已发到聊天框」的消息表示对方在微信聊天里已看见；带「AI面板私聊·对方不可见 / 未发到聊天框」的消息仅机主在后台面板可见，对方完全不知道（你输出的回复正文严禁携带这些方括号标记）。"
+                    "当前触发者为机主本人（`我(机主)`，管理员权限），当前已开启工具：$toolsLine（`send_message` 工具已禁用）。"
                 } else {
                     val sandboxPath = AgentConfigStore.guestSandboxDir(talker).absolutePath
                     """
@@ -256,6 +344,7 @@ $toolsDesc
                 sb.append(
                     """
 微信聊天自动回复模式 · 作用域：$chatScope。
+$speakerRules
 语音/媒体上下文：`[语音: ...]` 是自动转写出的语音正文；`[图片: /path/...]` 是微信本地图片路径，$imgHint$sendFileHint$drawHint
 $permRule
                     """.trimIndent(),

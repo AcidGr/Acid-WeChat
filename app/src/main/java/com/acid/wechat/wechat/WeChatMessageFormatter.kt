@@ -20,8 +20,14 @@ object WeChatMessageFormatter {
         return if (low8 != 0 && low16 == low8) low8 else type
     }
 
+    fun isSystemType(type: Int): Boolean {
+        if (type in systemCompositeTypes || type in patCompositeTypes) return true
+        val base = normalizeType(type)
+        return base == 10000 || base == 10002
+    }
+
     fun isTextOrAppMsgType(type: Int): Boolean {
-        if (type in systemCompositeTypes || type in patCompositeTypes) return false
+        if (isSystemType(type)) return false
         val base = normalizeType(type)
         return base == 1 || base == 49
     }

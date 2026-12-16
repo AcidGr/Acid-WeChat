@@ -149,6 +149,7 @@ object WeChatAgentTool : AgentTool {
             keyword = args.optString("keyword", "").ifBlank { null },
         )
         val agentCfg = AgentConfigStore.getConfig()
+        val isGroup = resolved.username.endsWith("@chatroom")
         val arr = JSONArray()
         for (m in msgs) {
             val content = if (agentCfg.wakeWordEnabled && AgentSessionModels.containsWakeWord(m.content, agentCfg.wakeWord)) {
@@ -156,10 +157,21 @@ object WeChatAgentTool : AgentTool {
             } else {
                 m.content
             }
+            val isSystem = m.typeLabel == "system" || m.typeLabel == "pat"
+            val side = when {
+                isSystem -> "system"
+                m.isSend -> "self"
+                else -> "other"
+            }
+            val speaker = when {
+                isSystem -> "系统"
+                m.isSend -> "我(机主)"
+                else -> AgentContextBuilder.formatOtherSpeaker(m.senderName, isGroup)
+            }
             arr.put(JSONObject().apply {
                 put("time", m.timeText)
-                put("sender", m.senderName)
-                put("isSend", m.isSend)
+                put("side", side)
+                put("speaker", speaker)
                 put("type", m.typeLabel)
                 put("content", content)
             })
@@ -168,6 +180,8 @@ object WeChatAgentTool : AgentTool {
             JSONObject().apply {
                 put("username", resolved.username)
                 put("displayName", resolved.displayName)
+                put("chatType", if (isGroup) "group" else "private")
+                put("legend", "side='self' 为我(机主)发出；side='other' 为对方/群成员发出；side='system' 为系统提示")
                 put("count", msgs.size)
                 put("messages", arr)
             }.toString(2),

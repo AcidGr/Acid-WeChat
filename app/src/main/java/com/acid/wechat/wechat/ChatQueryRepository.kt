@@ -169,16 +169,22 @@ object ChatQueryRepository {
                 val msgId = c.getLong(0)
                 val msgSvrId = c.getLong(1)
                 val type = c.getInt(2)
-                val isSend = c.getInt(3) != 0
+                val isSystem = WeChatMessageFormatter.isSystemType(type)
+                val isSend = !isSystem && c.getInt(3) == 1
                 val ts = c.getLong(4)
                 val raw = c.getString(5).orEmpty()
                 val imgPath = c.getString(6).orEmpty()
                 val senderWxid = when {
+                    isSystem -> null
                     isSend -> ChatRepository.querySelfWxid()
                     talker.endsWith("@chatroom") -> ChatRepository.extractGroupSenderWxid(raw)
                     else -> talker
                 }
-                val sender = if (isSend) "master" else ChatRepository.resolveSenderDisplayName(talker, raw, null)
+                val sender = when {
+                    isSystem -> "系统"
+                    isSend -> "我(机主)"
+                    else -> ChatRepository.resolveSenderDisplayName(talker, raw, null)
+                }
                 val body = WeChatMessageFormatter.formatMessageBody(talker, isSend, type, raw, msgId, imgPath, msgSvrId)
                 rows += MessageSummary(
                     msgId = msgId,

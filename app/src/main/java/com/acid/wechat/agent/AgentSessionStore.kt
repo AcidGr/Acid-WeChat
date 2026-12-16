@@ -10,6 +10,7 @@ import com.acid.wechat.agent.AgentSessionModels.formatBubbleTime
 import com.acid.wechat.wechat.ChatImageRepository
 import com.acid.wechat.wechat.ChatQueryRepository
 import com.acid.wechat.wechat.ChatRepository
+import com.acid.wechat.wechat.WeChatMessageFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -227,10 +228,12 @@ object AgentSessionStore {
             val row = (if (it.sourceMsgId > 0L) ChatRepository.queryMessageById(it.sourceMsgId) else null)
                 ?: (if (it.sourceMsgSvrId > 0L) ChatRepository.queryMessageBySvrId(it.sourceMsgSvrId) else null)
             row?.let { r ->
+                val type = r.getAsInteger("type") ?: 49
                 ChatQueryRepository.formatMessageBody(
                     talker = r.getAsString("talker").orEmpty(),
-                    isSend = (r.getAsInteger("isSend") ?: 0) != 0,
-                    type = r.getAsInteger("type") ?: 49,
+                    isSend = !WeChatMessageFormatter.isSystemType(type) &&
+                        (r.getAsInteger("isSend") ?: 0) == 1,
+                    type = type,
                     raw = r.getAsString("content").orEmpty(),
                     msgId = r.getAsLong("msgId") ?: it.sourceMsgId,
                     imgPath = r.getAsString("imgPath").orEmpty(),
@@ -305,7 +308,9 @@ object AgentSessionStore {
 
     fun compactSession(talker: String, cfg: AgentConfigStore.ModelConfig): AgentMemoryCompactor.CompactOutcome {
         val session = getOrLoad(talker)
+        var sessionTitle = ""
         val (priorSummary, candidateItems, cutoffPos) = synchronized(session) {
+            sessionTitle = session.title
             val chatIndices = session.timeline.indices.filter { session.timeline[it].isConversationalBubble() }
             if (chatIndices.size <= KEEP_RECENT_ON_COMPACT) {
                 return@synchronized Triple(session.memorySummary, emptyList<TimelineItem>(), -1)
@@ -317,7 +322,13 @@ object AgentSessionStore {
             Triple(session.memorySummary, toCompact, boundaryIdx)
         }
 
-        val outcome = AgentMemoryCompactor.compact(cfg, priorSummary, candidateItems)
+        val outcome = AgentMemoryCompactor.compact(
+            cfg = cfg,
+            priorSummary = priorSummary,
+            itemsToCompact = candidateItems,
+            talker = session.talker,
+            title = sessionTitle,
+        )
         if (!outcome.ok) return outcome
 
         synchronized(session) {
